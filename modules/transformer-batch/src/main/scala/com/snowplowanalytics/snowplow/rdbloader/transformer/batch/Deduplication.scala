@@ -34,9 +34,6 @@ import com.snowplowanalytics.snowplow.rdbloader.transformer.batch.Config.{Dedupl
 
 object Deduplication {
 
-  /** Arbitrary UUID, used as a dummy event id for all bad rows */
-  val BadRowId = UUID.randomUUID()
-
   val DuplicateSchema = SchemaKey("com.snowplowanalytics.snowplow", "duplicate", "jsonschema", SchemaVer.Full(1, 0, 0))
 
   private val EtlTstampOrdering: Ordering[Option[Instant]] = Ordering[Option[Instant]]
@@ -237,20 +234,37 @@ object Deduplication {
    */
   final case class Result(events: RDD[Either[BadRow, Event]], duplicates: SyntheticDupeIds)
 
+  /**
+   * The name of synthetic deduplication's shuffle, which carries only event_ids and counts, so that
+   * `NaturalDeduplicationJobSpec` can tell it from a shuffle of events or lines
+   */
+  val SyntheticIdCounts = "synthetic-duplicate-id-counts"
+
   /** Run a deduplication process against a dataset */
-  def sytheticDeduplication(config: DedupConfig, events: RDD[Either[BadRow, Event]]): Result = {
+  def sytheticDeduplication(config: DedupConfig, events: RDD[Either[BadRow, Event]]): Result =
+    sytheticDeduplication(config, events, events.flatMap(_.toOption.map(_.event_id)))
+
+  /**
+   * Run a deduplication process against a dataset, given the event_ids of its events
+   *
+   * @param ids
+   *   the event_id of every event in `events`, each counted once
+   */
+  def sytheticDeduplication(
+    config: DedupConfig,
+    events: RDD[Either[BadRow, Event]],
+    ids: RDD[UUID]
+  ): Result = {
     val cardinality = config.synthetic match {
       case DedupConfig.Synthetic.Broadcast(c) => c
       case _                                  => 1
     }
     // Count synthetic duplicates, defined as events with the same id but different fingerprints
     // Won't be executed in case of None
-    val duplicates = events
-      .flatMap {
-        case Right(e) => Some((e.event_id, 1L))
-        case Left(_)  => None
-      }
+    val duplicates = ids
+      .map((_, 1L))
       .reduceByKey(_ + _)
+      .setName(SyntheticIdCounts)
       .flatMap {
         case (id, count) if count > cardinality => Some(id)
         case _                                  => None
@@ -260,18 +274,15 @@ object Deduplication {
       case DedupConfig.Synthetic.None =>
         Result(events, SyntheticDupeIds.empty)
       case DedupConfig.Synthetic.Join =>
-        val rdd = events
-          .map {
-            case Right(event) => event.event_id -> Right(event)
-            case Left(badRow) => BadRowId -> Left(badRow)
-          }
+        // Bad rows pass straight through: keyed by one shared id they would all meet in one group
+        val joined = events
+          .flatMap(_.toOption.map(event => event.event_id -> event))
           .leftOuterJoin(duplicates.map((id: UUID) => (id, ())))
-          .map {
-            case (_, (Right(event), d)) if d.isDefined => Right(withSynthetic(event))
-            case (_, (Right(event), _))                => Right(event)
-            case (_, (Left(badRow), _))                => Left(badRow)
+          .map[Either[BadRow, Event]] {
+            case (_, (event, Some(_))) => Right(withSynthetic(event))
+            case (_, (event, None))    => Right(event)
           }
-        Result(rdd, SyntheticDupeIds.empty)
+        Result(events.filter(_.isLeft).union(joined), SyntheticDupeIds.empty)
       case DedupConfig.Synthetic.Broadcast(_) =>
         Result(events, SyntheticDupeIds.collectFrom(duplicates))
     }
@@ -283,9 +294,11 @@ object Deduplication {
    * etlTstamp - false will be returned, If event is already in storage, but with same etlTstamp -
    * true will be returned (previous shredding was interrupted), If storage is not configured - true
    * will be returned. If provisioned throughput exception happened - interrupt whole job If other
-   * runtime exception happened - failure is returned to be used as bad row
-   * @param event
-   *   whole enriched event with possibly faked fingerprint
+   * runtime exception happened - its message is returned, for the caller to make a bad row of
+   * @param eventId
+   *   the event's event_id
+   * @param fingerprint
+   *   the event's event_fingerprint, replaced by a random one when it has none
    * @param tstamp
    *   the ETL tstamp, an earliest timestamp in a batch
    * @param duplicateStorage
@@ -295,21 +308,25 @@ object Deduplication {
    */
   @throws[RuntimeException]
   def crossBatch(
-    event: Event,
+    eventId: UUID,
+    fingerprint: Option[String],
     tstamp: Instant,
     duplicateStorage: Option[EventsManifest]
-  ): Either[BadRow, Boolean] =
-    (event, duplicateStorage) match {
-      case (_, Some(storage)) =>
+  ): Either[String, Boolean] =
+    duplicateStorage match {
+      case Some(storage) =>
         try
-          Right(storage.put(event.event_id, event.event_fingerprint.getOrElse(UUID.randomUUID().toString), tstamp))
+          Right(storage.put(eventId, fingerprint.getOrElse(UUID.randomUUID().toString), tstamp))
         catch {
           case e: ProvisionedThroughputExceededException =>
             throw e
           case NonFatal(e) =>
-            val payload = Payload.LoaderPayload(event)
-            Left(BadRow.LoaderRuntimeError(ShredJob.BadRowsProcessor, Option(e.getMessage).getOrElse(e.toString), payload))
+            Left(Option(e.getMessage).getOrElse(e.toString))
         }
       case _ => Right(true)
     }
+
+  /** The bad row for an event the events manifest failed on, given that failure's message */
+  def crossBatchBadRow(event: Event, error: String): BadRow =
+    BadRow.LoaderRuntimeError(ShredJob.BadRowsProcessor, error, Payload.LoaderPayload(event))
 }

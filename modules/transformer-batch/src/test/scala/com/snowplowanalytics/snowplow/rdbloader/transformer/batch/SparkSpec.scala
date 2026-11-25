@@ -27,6 +27,10 @@ trait SparkSpec extends BeforeAfterAll {
     // We don't need to set it in production version since parquet file
     // isn't read in there.
     .set("spark.sql.session.timeZone", "UTC")
+    // Production derives these from spark.default.parallelism, which tests leave unset; Spark's own
+    // default of 200 would make every natural-deduplication test run 200 tasks per shuffle
+    .set("spark.sql.shuffle.partitions", "2")
+    .set("spark.sql.adaptive.coalescePartitions.enabled", "false")
 
   var spark: SparkSession =
     SparkSession

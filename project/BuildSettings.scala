@@ -344,7 +344,9 @@ object BuildSettings {
       // The app compiles against Spark but does not bundle it: the distribution
       // supplies Spark at runtime from /opt/spark/jars. spark-sql pulls spark-core
       // transitively, which is all the app's sources need to compile.
-      libraryDependencies += "org.apache.spark" %% "spark-sql" % sparkVersion.value % Provided
+      libraryDependencies += "org.apache.spark" %% "spark-sql" % sparkVersion.value % Provided,
+      // Held above the snappy-java that Spark, Parquet and ORC ask for, in /opt/spark/jars only
+      libraryDependencies += Dependencies.snappyJava % SparkDistribution
     ) ++ buildSettings ++ Seq(
       // buildSettings sets scalaVersion := "2.12.21"; override here because Spark 4.x
       // only publishes Scala 2.13 artifacts.

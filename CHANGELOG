@@ -1,3 +1,9 @@
+Version 6.10.0 (2026-10-30)
+---------------------------
+Bump dependencies for 6.10.0 release (#86)
+Transformer batch: deduplicate naturally in Spark SQL over raw lines (#84)
+Harden claude.yml workflow against prompt injection
+
 Version 6.9.0 (2026-10-20)
 --------------------------
 Bump dependencies for 6.9.0 release (#82)

@@ -29,12 +29,12 @@ object Dependencies {
     val http4sBlaze = "0.23.18" // versions independently of http4s-core, and trails it
 
     // Snowplow libraries
-    val igluClient     = "4.2.1"
+    val igluClient     = "4.3.0"
     val badrows        = "2.3.0"
     val analyticsSdk   = "3.2.3"
     val schemaDdl      = "0.28.0"
     val scalaTracker   = "2.0.0"
-    val eventsManifest = "0.5.0-M1"
+    val eventsManifest = "0.5.0"
 
     // Cloud SDKs and blob storage
     val aws2          = "2.55.3"
@@ -54,7 +54,7 @@ object Dependencies {
     // Warehouse drivers, and the SSH tunnel the Redshift loader opens
     val redshiftJdbc   = "2.2.9"
     val snowflakeJdbc  = "4.4.0"
-    val databricksJdbc = "3.4.3"
+    val databricksJdbc = "3.4.4"
     val enumeratum     = "1.7.0"
     val jSch           = "2.28.7"
 
@@ -82,6 +82,7 @@ object Dependencies {
     val kerbyCore     = "2.1.2"
     val lz4Java       = "1.11.4"
     val zstdJni       = "1.5.7-19"
+    val snappyJava    = "1.1.10.12" // not 1.1.10.9-1.1.10.11, whose bounds checks break Hadoop's compressors
 
     // Held above upstream for binary compatibility rather than security
     // Held above what fs2-aws-kinesis asks for: its version wants a scala-xml too old for our Scala 2.12
@@ -208,6 +209,7 @@ object Dependencies {
   val nettyAll              = "io.netty"                         % "netty-all"               % V.nettyCodec
   val lz4Java               = "at.yawk.lz4"                      % "lz4-java"                % V.lz4Java
   val zstdJni               = "com.github.luben"                 % "zstd-jni"                % V.zstdJni
+  val snappyJava            = "org.xerial.snappy"                % "snappy-java"             % V.snappyJava
   val zookeeper             = "org.apache.zookeeper"             % "zookeeper"               % V.zookeeper
   val bcprovJdk18on         = "org.bouncycastle"                 % "bcprov-jdk18on"          % V.bouncyCastle
   val commonsConfiguration2 = "org.apache.commons"               % "commons-configuration2"  % V.commonsConfig
@@ -240,9 +242,9 @@ object Dependencies {
   // dependency tree for eviction markers is unreliable, because sbt truncates long lines.
   val commonSecurityOverrides = Seq(jacksonDatabind)
 
-  // Kafka's client pulls compression codecs that lag their own fixes, and ships the at.yawk lz4
-  // fork, which the org.lz4 exclusions elsewhere do not cover.
-  val azureSecurityOverrides = Seq(lz4Java, zstdJni)
+  // Kafka's client and Hadoop pull compression codecs that lag their own fixes, and Kafka ships the
+  // at.yawk lz4 fork, which the org.lz4 exclusions elsewhere do not cover.
+  val azureSecurityOverrides = Seq(lz4Java, zstdJni, snappyJava)
 
   // The loaders reach netty-codec-dns through the Azure SDK's HTTP client, which trails Netty's
   // releases. BouncyCastle, commons-configuration2 and kerby come in via Hadoop.
@@ -250,9 +252,9 @@ object Dependencies {
     Seq(bcprovJdk18on, commonsConfiguration2, kerbyAsn1, nettyCodecDns)
 
   // The stream transformers reach the same libraries through Hadoop instead, which also brings in
-  // ZooKeeper and netty-all. parquet-hadoop arrives via parquet4s.
+  // ZooKeeper and netty-all. parquet-hadoop arrives via parquet4s, and snappy-java via both.
   val streamTransformerSecurityOverrides =
-    Seq(nettyAll, bcprovJdk18on, commonsConfiguration2, kerbyAsn1, zookeeper, parquetHadoop, zstdJni)
+    Seq(nettyAll, bcprovJdk18on, commonsConfiguration2, kerbyAsn1, zookeeper, parquetHadoop, zstdJni, snappyJava)
 
   // Spark and the AWS SDK are what reach for Jackson at runtime on EMR. The Docker distribution
   // gets its Jackson from the Spark distribution instead.

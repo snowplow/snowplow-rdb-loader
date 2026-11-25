@@ -18,10 +18,12 @@ import com.snowplowanalytics.snowplow.eventsmanifest.EventsManifest
 
 /**
  * In memory event manifest for testing purposes. It stores items in an array.
+ *
+ * Writes are synchronized because Spark tasks running at `local[*]` call `put` concurrently.
  */
 class InMemoryEventManifest extends EventsManifest {
 
-  var events: Map[(UUID, String), Long] = Map.empty
+  @volatile var events: Map[(UUID, String), Long] = Map.empty
 
   /**
    * This function mimics actual behavior used in DynamoDbManifest
@@ -31,7 +33,7 @@ class InMemoryEventManifest extends EventsManifest {
     eventId: UUID,
     eventFingerprint: String,
     etlTstamp: Instant
-  ): Boolean = {
+  ): Boolean = synchronized {
     val cond = events.get((eventId, eventFingerprint)).forall(_ == etlTstamp.getEpochSecond)
     if (cond) {
       events = events.updated((eventId, eventFingerprint), etlTstamp.getEpochSecond)
@@ -39,7 +41,7 @@ class InMemoryEventManifest extends EventsManifest {
     cond
   }
 
-  def deleteEvents(): Unit = events = Map.empty
+  def deleteEvents(): Unit = synchronized { events = Map.empty }
 
   def getEventIds: List[String] = events.toList.map(_._1._1.toString)
 }

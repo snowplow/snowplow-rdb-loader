@@ -70,6 +70,12 @@ object Serialization {
     Class.forName("org.apache.spark.internal.io.FileCommitProtocol$TaskCommitMessage"),
     Class.forName("scala.math.Ordering$Reverse"),
     classOf[org.apache.spark.sql.catalyst.InternalRow],
+    // What a cached Dataset holds, serialized when it is persisted to disk
+    Class.forName("org.apache.spark.sql.execution.columnar.DefaultCachedBatch"),
+    classOf[Array[Array[Byte]]],
+    classOf[org.apache.spark.sql.catalyst.expressions.GenericInternalRow],
+    classOf[Array[Object]],
+    classOf[org.apache.spark.unsafe.types.UTF8String],
     Class.forName("com.snowplowanalytics.snowplow.rdbloader.common.transformation.EventUtils$$anonfun$1"), // Ordering
     classOf[org.apache.spark.sql.execution.datasources.WriteTaskResult],
     classOf[org.apache.spark.sql.execution.datasources.ExecutedWriteSummary],

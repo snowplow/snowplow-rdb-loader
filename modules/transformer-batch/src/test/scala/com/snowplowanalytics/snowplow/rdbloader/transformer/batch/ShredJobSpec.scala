@@ -122,6 +122,10 @@ object ShredJobSpec {
     }
   }
 
+  /** Every part file under the path, where `readPartFile` names only the last it read */
+  def partFiles(root: File, relativePath: String = "/"): List[String] =
+    listFilesWithExclusions(new File(root, relativePath), List.empty).filter(_.contains("part-"))
+
   def readParquetFile(spark: SparkSession, root: File): List[Json] =
     spark.read
       .parquet(root.toString)
@@ -260,7 +264,8 @@ object ShredJobSpec {
     shredder: Config,
     tsv: Boolean,
     jsonSchemas: List[SchemaCriterion],
-    wideRow: Option[WideRow]
+    wideRow: Option[WideRow],
+    minimumTimestamp: String
   ) = {
     val encoder        = Base64.getUrlEncoder
     val format         = if (tsv) "TSV" else "JSON"
@@ -317,7 +322,7 @@ object ShredJobSpec {
     |  "natural": $naturalDeduplication
     |}
     |"validations": {
-    |    "minimumTimestamp": "0000-01-02T00:00:00.00Z"
+    |    "minimumTimestamp": "$minimumTimestamp"
     |}
     |"skipSchemas": [$skipSchemas]
     |"monitoring": {"snowplow": null, "sentry": null}
@@ -478,14 +483,15 @@ trait ShredJobSpec extends SparkSpec {
     outputDirs: Option[OutputDirs]      = None,
     deduplication: Config.Deduplication = Config.Deduplication(Config.Deduplication.Synthetic.Broadcast(1), true),
     skipSchemas: List[SchemaCriterion]  = Nil,
-    exitOnMissingIgluSchema: Boolean    = true
+    exitOnMissingIgluSchema: Boolean    = true,
+    minimumTimestamp: String            = "0000-01-02T00:00:00.00Z"
   ): LoaderMessage.ShreddingComplete = {
     val shredder = getShredder(events, outputDirs.getOrElse(dirs), deduplication, skipSchemas)
     val config = Array(
       "--iglu-config",
       igluConfigWithLocal,
       "--config",
-      storageConfig(shredder, tsv, jsonSchemas, wideRow)
+      storageConfig(shredder, tsv, jsonSchemas, wideRow, minimumTimestamp)
     )
 
     val dedupeConfigCli = if (crossBatchDedupe) {

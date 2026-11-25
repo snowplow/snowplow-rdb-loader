@@ -30,6 +30,7 @@ import org.apache.spark.rdd.RDD
 import org.apache.spark.util.SerializableConfiguration
 
 import java.time.Instant
+import java.util.UUID
 import scala.concurrent.{Await, TimeoutException}
 import scala.concurrent.duration._
 
@@ -85,58 +86,60 @@ class ShredJob[T](
     transformer.register(sc)
     // Enriched TSV lines along with their shredded components
 
-    val common = sc
-      .textFile(inputFolder)
-      .map { line =>
-        for {
-          event <- EventUtils.parseEvent(ShredJob.BadRowsProcessor, line, EventParserSingleton.get(config, resolverConfig))
-          _ <- ShredderValidations(ShredJob.BadRowsProcessor, event, config.validations).toLeft(())
-        } yield event
-      }
-      .setName("common")
-
-    val parsedGood = common.flatMap(_.toOption)
-
-    // Events that could not be parsed
-    val parsedBad = common.flatMap(_.swap.toOption.map(_.asLeft[Event]))
-
-    // Find an earliest timestamp in the batch. Will be used only if CB deduplication is enabled
-    val batchTimestamp: Instant =
-      eventsManifest match {
-        case Some(_) =>
-          common
-            .takeOrdered(1)(EventUtils.PayloadOrdering)
-            .headOption
-            .flatMap(_.toOption)
-            .flatMap(_.etl_tstamp)
-            .getOrElse(Instant.now())
-        case None =>
-          Instant.now()
-      }
-
-    val good =
-      // Perform in-batch and cross-batch natural deduplications and writes found types to accumulator
-      // only one event from an event id and event fingerprint combination is kept
+    // Perform in-batch and cross-batch natural deduplications and writes found types to accumulator
+    // only one event from an event id and event fingerprint combination is kept
+    val input: ShredJob.Input =
       if (config.deduplication.natural) {
-        // A group is reduced to a single event as it is built, so an event id shared by an
-        // unusually large number of events cannot exhaust an executor
-        val dedupWithoutCache = parsedGood
-          // naturalKeys requires the file scan's order; nothing may shuffle or sort above this
-          .mapPartitionsWithIndex((partition, events) => Deduplication.naturalKeys(partition, events))
-          .reduceByKey(Deduplication.earliestByEtlTstamp)
-          .flatMap { case (_, event) =>
-            Deduplication.crossBatch(event, batchTimestamp, DuplicateStorageSingleton.get(eventsManifest)) match {
-              case Right(unique) if unique =>
-                Some(Right(event))
-              case Right(_)     => None
-              case Left(badRow) => Some(Left(badRow))
-            }
-          }
+        // Parse only after deduplicating. Spark can only estimate the size of parsed events it holds
+        // in a shuffle or cache, and on heavy-tailed partitions it underestimates them until
+        // executors run out of memory.
+        val lines = NaturalDeduplication.readLines(spark, inputFolder)
         // Check first if spark cache is enabled explicitly.
         // If it is not enabled, check if CB deduplication is enabled.
         val shouldCacheEnabled = config.featureFlags.sparkCacheEnabled.getOrElse(eventsManifest.isDefined)
-        if (shouldCacheEnabled) dedupWithoutCache.cache() else dedupWithoutCache
-      } else parsedGood.map(_.asRight[BadRow])
+        val deduplicated =
+          NaturalDeduplication.run(lines, config.validations, eventsManifest, shouldCacheEnabled)
+
+        // One RDD for every consumer, so that after the first the rest read the shuffle's output
+        // (or the cache) rather than scanning the input again
+        val rows = deduplicated.rows
+        val good = rows.map { case (line, _, manifestError) =>
+          parse(line).flatMap { event =>
+            Option(manifestError).map(Deduplication.crossBatchBadRow(event, _)).toLeft(event)
+          }
+        }
+        // Synthetic deduplication only needs the ids, so take them from the rows rather than
+        // parsing every line a second time
+        val ids = rows.flatMap {
+          case (_, eventId, null) if eventId != null => Some(UUID.fromString(eventId))
+          case _                                     => None
+        }
+        ShredJob.Input(sc.emptyRDD[Either[BadRow, Event]], good, Some(ids), () => deduplicated.release())
+      } else {
+        val common = sc
+          .textFile(inputFolder)
+          .map(parse)
+          .setName("common")
+
+        val parsedGood = common.flatMap(_.toOption)
+
+        // Events that could not be parsed
+        val parsedBad = common.flatMap(_.swap.toOption.map(_.asLeft[Event]))
+
+        ShredJob.Input(parsedBad, parsedGood.map(_.asRight[BadRow]), None, () => ())
+      }
+
+    try transform(folderName, outFolder, jobStarted, input)
+    finally input.release()
+  }
+
+  private def transform(
+    folderName: String,
+    outFolder: BlobStorage.Folder,
+    jobStarted: Instant,
+    input: ShredJob.Input
+  ): LoaderMessage.ShreddingComplete = {
+    val ShredJob.Input(parsedBad, good, goodIds, _) = input
 
     // The events counter
     // Using accumulators for counting is unreliable, but we don't
@@ -144,7 +147,10 @@ class ShredJob[T](
     val goodEventsCounter = sc.longAccumulator("good-events")
     val badEventsCounter  = sc.longAccumulator("bad-events")
 
-    val result: Deduplication.Result = Deduplication.sytheticDeduplication(config.deduplication, good)
+    val result: Deduplication.Result = goodIds match {
+      case Some(ids) => Deduplication.sytheticDeduplication(config.deduplication, good, ids)
+      case None      => Deduplication.sytheticDeduplication(config.deduplication, good)
+    }
 
     val syntheticDupesBroadcasted = sc.broadcast(result.duplicates)
     val hadoopConfigBroadcasted   = sc.broadcast(new SerializableConfiguration(spark.sparkContext.hadoopConfiguration))
@@ -182,6 +188,12 @@ class ShredJob[T](
       Some(LoaderMessage.Count(goodEventsCounter.value, Some(badEventsCounter.value)))
     )
   }
+
+  private def parse(line: String): Either[BadRow, Event] =
+    for {
+      event <- EventUtils.parseEvent(ShredJob.BadRowsProcessor, line, EventParserSingleton.get(config, resolverConfig))
+      _ <- ShredderValidations(ShredJob.BadRowsProcessor, event, config.validations).toLeft(())
+    } yield event
 
   private def handleBadData(
     folderName: String,
@@ -258,6 +270,26 @@ class TypeAccumJob(@transient val spark: SparkSession, config: Config) extends S
 object ShredJob {
 
   val BadRowsProcessor: Processor = Processor(BuildInfo.name, BuildInfo.version)
+
+  /**
+   * What the transform reads from the input folder.
+   *
+   * @param parsedBad
+   *   lines that could not be parsed, when they are kept apart from `good`
+   * @param good
+   *   events, and the bad rows deduplication made
+   * @param goodIds
+   *   the event_ids synthetic deduplication counts, when they can be had without parsing again:
+   *   those of the events in `good`, and of any line that passed the screen but then fails to parse
+   * @param release
+   *   frees whatever the input holds once the folder's output is written
+   */
+  final case class Input(
+    parsedBad: RDD[Either[BadRow, Event]],
+    good: RDD[Either[BadRow, Event]],
+    goodIds: Option[RDD[UUID]],
+    release: () => Unit
+  )
 
   def run(
     spark: SparkSession,
