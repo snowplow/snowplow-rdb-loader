@@ -81,15 +81,25 @@ object Cloud {
     keyUnfold(None).filterNot(_.size() == 0).toList
   }
 
-  def listDirs(client: S3Client, f: Folder): List[BlobStorage.Folder] = {
+  /**
+   * @param startAfter
+   *   a key relative to the bucket; S3 returns only directories that sort lexicographically after
+   *   it. It is sent on every page, which S3 accepts alongside a continuation token.
+   */
+  def listDirs(
+    client: S3Client,
+    f: Folder,
+    startAfter: Option[String]
+  ): List[BlobStorage.Folder] = {
     val (bucket, prefix) = BlobStorage.splitPath(f)
 
     def keyUnfold(continuationToken: Option[String]): Stream[String] = {
-      val reqBuilder = ListObjectsV2Request
+      val baseBuilder = ListObjectsV2Request
         .builder()
         .bucket(bucket)
         .prefix(prefix)
         .delimiter("/")
+      val reqBuilder = startAfter.fold(baseBuilder)(baseBuilder.startAfter)
 
       val req = continuationToken match {
         case Some(token) => reqBuilder.continuationToken(token).build()

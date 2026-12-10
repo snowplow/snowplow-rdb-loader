@@ -8,7 +8,7 @@
  * BY INSTALLING, DOWNLOADING, ACCESSING, USING OR DISTRIBUTING ANY PORTION
  * OF THE SOFTWARE, YOU AGREE TO THE TERMS OF SUCH LICENSE AGREEMENT.
  */
-package com.snowplowanalytics.snowplow.rdbloader.azure
+package com.snowplowanalytics.snowplow.rdbloader.transformer.stream.kafka
 
 import java.util.Date
 
@@ -21,7 +21,8 @@ import org.apache.hadoop.conf.Configuration
 /**
  * Creates Azure tokens for using with Hadoop file system. It isn't directly used in the project.
  * Instead, class name is given as Hadoop configuration in the Main of Transformer Kafka. Then, it
- * is used by Hadoop Azure File System to generate tokens.
+ * is used by Hadoop Azure File System to generate tokens. It lives here rather than in the shared
+ * azure module so that the loaders, which never write through Hadoop, do not ship Hadoop.
  */
 class AzureTokenProvider extends CustomTokenProviderAdaptee {
 

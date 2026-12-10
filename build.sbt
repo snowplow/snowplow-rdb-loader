@@ -80,7 +80,7 @@ lazy val commonTransformerStream = project
   .settings(BuildSettings.commonStreamTransformerBuildSettings)
   .settings(addCompilerPlugin(Dependencies.betterMonadicFor))
   .settings(libraryDependencies ++= Dependencies.commonStreamTransformerDependencies)
-  .settings(excludeDependencies ++= Dependencies.commonExclusions)
+  .settings(excludeDependencies ++= Dependencies.commonExclusions ++ Dependencies.streamTransformerExclusions)
   .dependsOn(common % "compile->compile;test->test")
   .enablePlugins(BuildInfoPlugin)
 
@@ -191,7 +191,9 @@ lazy val transformerKinesis = project
   .settings(BuildSettings.additionalDockerSettings)
   .settings(addCompilerPlugin(Dependencies.betterMonadicFor))
   .settings(libraryDependencies ++= Dependencies.transformerKinesisDependencies)
-  .settings(excludeDependencies ++= Dependencies.commonExclusions)
+  .settings(
+    excludeDependencies ++= Dependencies.commonExclusions ++ Dependencies.streamTransformerExclusions ++ Dependencies.unusedCodecExclusions
+  )
   .dependsOn(commonTransformerStream % "compile->compile;test->test;runtime->runtime", aws % "compile->compile;test->test;runtime->runtime")
   .enablePlugins(JavaAppPackaging, SnowplowDockerPlugin, BuildInfoPlugin)
 
@@ -202,7 +204,9 @@ lazy val transformerKinesisDistroless = project
   .settings(BuildSettings.additionalDockerSettings)
   .settings(addCompilerPlugin(Dependencies.betterMonadicFor))
   .settings(libraryDependencies ++= Dependencies.transformerKinesisDependencies)
-  .settings(excludeDependencies ++= Dependencies.commonExclusions)
+  .settings(
+    excludeDependencies ++= Dependencies.commonExclusions ++ Dependencies.streamTransformerExclusions ++ Dependencies.unusedCodecExclusions
+  )
   .dependsOn(commonTransformerStream % "compile->compile;test->test;runtime->runtime", aws % "compile->compile;test->test;runtime->runtime")
   .enablePlugins(JavaAppPackaging, SnowplowDistrolessDockerPlugin, BuildInfoPlugin)
 
@@ -212,7 +216,9 @@ lazy val transformerPubsub = project
   .settings(BuildSettings.additionalDockerSettings)
   .settings(addCompilerPlugin(Dependencies.betterMonadicFor))
   .settings(libraryDependencies ++= Dependencies.transformerPubsubDependencies)
-  .settings(excludeDependencies ++= Dependencies.commonExclusions)
+  .settings(
+    excludeDependencies ++= Dependencies.commonExclusions ++ Dependencies.streamTransformerExclusions ++ Dependencies.unusedCodecExclusions
+  )
   .dependsOn(commonTransformerStream % "compile->compile;test->test;runtime->runtime", gcp % "compile->compile;test->test")
   .enablePlugins(JavaAppPackaging, SnowplowDockerPlugin, BuildInfoPlugin)
 
@@ -223,7 +229,9 @@ lazy val transformerPubsubDistroless = project
   .settings(BuildSettings.additionalDockerSettings)
   .settings(addCompilerPlugin(Dependencies.betterMonadicFor))
   .settings(libraryDependencies ++= Dependencies.transformerPubsubDependencies)
-  .settings(excludeDependencies ++= Dependencies.commonExclusions)
+  .settings(
+    excludeDependencies ++= Dependencies.commonExclusions ++ Dependencies.streamTransformerExclusions ++ Dependencies.unusedCodecExclusions
+  )
   .dependsOn(commonTransformerStream % "compile->compile;test->test;runtime->runtime", gcp % "compile->compile;test->test")
   .enablePlugins(JavaAppPackaging, SnowplowDistrolessDockerPlugin, BuildInfoPlugin)
 
@@ -233,7 +241,9 @@ lazy val transformerKafka = project
   .settings(BuildSettings.additionalDockerSettings)
   .settings(addCompilerPlugin(Dependencies.betterMonadicFor))
   .settings(libraryDependencies ++= Dependencies.transformerKafkaDependencies)
-  .settings(excludeDependencies ++= Dependencies.commonExclusions)
+  .settings(
+    excludeDependencies ++= Dependencies.commonExclusions ++ Dependencies.streamTransformerExclusions ++ Dependencies.transformerKafkaExclusions
+  )
   .dependsOn(
     commonTransformerStream % "compile->compile;test->test;runtime->runtime",
     azure                   % "compile->compile;test->test;runtime->runtime"
@@ -247,6 +257,8 @@ lazy val transformerKafkaDistroless = project
   .settings(BuildSettings.additionalDockerSettings)
   .settings(addCompilerPlugin(Dependencies.betterMonadicFor))
   .settings(libraryDependencies ++= Dependencies.transformerKafkaDependencies)
-  .settings(excludeDependencies ++= Dependencies.commonExclusions)
+  .settings(
+    excludeDependencies ++= Dependencies.commonExclusions ++ Dependencies.streamTransformerExclusions ++ Dependencies.transformerKafkaExclusions
+  )
   .dependsOn(commonTransformerStream % "compile->compile;test->test;runtime->runtime", azure % "compile->compile;test->test")
   .enablePlugins(JavaAppPackaging, SnowplowDistrolessDockerPlugin, BuildInfoPlugin)

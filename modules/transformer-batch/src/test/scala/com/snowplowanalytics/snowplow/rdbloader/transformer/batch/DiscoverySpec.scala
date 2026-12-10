@@ -149,7 +149,7 @@ class DiscoverySpec extends Specification {
       unshredded must beEqualTo(expectedUnshredded)
     }
 
-    "include all the folders that does not have correct date format" in {
+    "ignore folders that do not have correct date format when a bound is set" in {
       def listDirs(f: Folder): List[Folder] = f match {
         case `enrichedFolder` =>
           List(
@@ -187,14 +187,9 @@ class DiscoverySpec extends Specification {
         s"run=2021-08-07-13-41-27",
         s"run=2021-08-08-13-41-27",
         s"run=2021-08-09-13-41-27",
-        s"run=2021-08-11-13-41-27",
-        s"unformatted-folder1",
-        s"unformatted-folder2"
+        s"run=2021-08-11-13-41-27"
       ).map(enrichedFolder.append)
-      val expectedIncomplete = List(
-        s"unformatted-common-incomplete-1",
-        s"unformatted-common-incomplete-2"
-      ).map(enrichedFolder.append)
+      val expectedIncomplete = List.empty[Folder]
 
       val start                    = Instant.parse("2021-08-06T14:15:00.00Z")
       val runInterval              = RunInterval(Some(RunInterval.IntervalInstant(start)), None, None)
@@ -239,6 +234,106 @@ class DiscoverySpec extends Specification {
 
     incomplete must beEqualTo(List.empty)
     unshredded must beEqualTo(expectedUnshredded)
+  }
+
+  "Discovery.getState with a lower bound" should {
+    val enrichedNames = List(
+      "run=2021-09-01-10-00-00",
+      "run=2021-09-02-10-00-00",
+      "run=2021-09-03-10-00-00",
+      "run=2021-09-04-10-00-00",
+      "run=2021-09-05-10-00-00",
+      "unformatted-folder"
+    )
+    val shreddedNames = List(
+      "run=2021-09-01-10-00-00", // incomplete, but older than the window
+      "run=2021-09-03-10-00-00", // incomplete, at exactly the since second
+      "run=2021-09-04-10-00-00", // complete
+      "unformatted-folder"
+    )
+    val since = Instant.parse("2021-09-03T10:00:00Z")
+    val now   = Instant.parse("2021-09-06T10:00:00Z")
+
+    def fixture(
+      runInterval: RunInterval
+    ): (List[Folder], List[Folder], Map[Folder, Option[String]], List[BlobStorage.Key]) = {
+      val listing = new FakeListing({
+        case `enrichedFolder` => enrichedNames.map(enrichedFolder.append)
+        case `shreddedFolder` => shreddedNames.map(shreddedFolder.append)
+      })
+      val checked = scala.collection.mutable.ListBuffer.empty[BlobStorage.Key]
+      val ke: BlobStorage.Key => Boolean = { k =>
+        checked.synchronized(checked += k)
+        k.contains("2021-09-04")
+      }
+      val (incomplete, unshredded) = Discovery.getState(enrichedFolder, shreddedFolder, runInterval, now, listing.listDirs, ke, _ => true)
+      val incompleteResult         = Await.result(incomplete, 2.seconds)
+      (incompleteResult, unshredded, listing.received, checked.synchronized(checked.toList))
+    }
+
+    "pass the since start-after key to both listings when sinceTimestamp is set" in {
+      val (incomplete, unshredded, received, checked) =
+        fixture(RunInterval(Some(RunInterval.IntervalInstant(since)), None, None))
+
+      received must beEqualTo(
+        Map(
+          enrichedFolder -> Some("enriched_path2/run=2021-09-03-10-00-00"),
+          shreddedFolder -> Some("shredded_path2/run=2021-09-03-10-00-00")
+        )
+      )
+      unshredded must beEqualTo(List("run=2021-09-05-10-00-00").map(enrichedFolder.append))
+      incomplete must beEqualTo(List.empty)
+      checked must beEqualTo(List(shreddedFolder.append("run=2021-09-04-10-00-00").withKey(Discovery.FinalKeyName)))
+    }
+
+    "pass the since start-after key to both listings when sinceAge is set" in {
+      val (incomplete, unshredded, received, checked) =
+        fixture(RunInterval(None, Some(FiniteDuration(3, TimeUnit.DAYS)), None))
+
+      received.values.toSet must beEqualTo(
+        Set(Some("enriched_path2/run=2021-09-03-10-00-00"), Some("shredded_path2/run=2021-09-03-10-00-00"))
+      )
+      unshredded must beEqualTo(List("run=2021-09-05-10-00-00").map(enrichedFolder.append))
+      incomplete must beEqualTo(List.empty)
+      checked must haveSize(1)
+    }
+
+    "exclude the folder at exactly the since second, which S3 still lists" in {
+      val listing = new FakeListing({ case f => List("run=2021-09-03-10-00-00", "run=2021-09-03-10-00-01").map(f.append) })
+      val key     = Discovery.startAfterKey(enrichedFolder, since)
+
+      listing.listDirs(enrichedFolder, Some(key)) must contain(enrichedFolder.append("run=2021-09-03-10-00-00"))
+      Discovery.findIntervalFolders(listing.listDirs(enrichedFolder, Some(key)), Some(since), None) must beEqualTo(
+        List(enrichedFolder.append("run=2021-09-03-10-00-01"))
+      )
+    }
+
+    "still exclude folders after until" in {
+      val until = Instant.parse("2021-09-05T00:00:00Z")
+      val (_, unshredded, received, _) =
+        fixture(
+          RunInterval(
+            Some(RunInterval.IntervalInstant(Instant.parse("2021-09-01T12:00:00Z"))),
+            None,
+            Some(RunInterval.IntervalInstant(until))
+          )
+        )
+
+      received(enrichedFolder) must beSome("enriched_path2/run=2021-09-01-12-00-00")
+      unshredded must beEqualTo(List("run=2021-09-02-10-00-00").map(enrichedFolder.append))
+    }
+
+    "list everything and consider every folder when no bound is set" in {
+      val (incomplete, unshredded, received, _) = fixture(RunInterval(None, None, None))
+
+      received must beEqualTo(Map(enrichedFolder -> None, shreddedFolder -> None))
+      unshredded must beEqualTo(
+        List("run=2021-09-02-10-00-00", "run=2021-09-05-10-00-00").map(enrichedFolder.append)
+      )
+      incomplete must beEqualTo(
+        List("run=2021-09-01-10-00-00", "run=2021-09-03-10-00-00", "unformatted-folder").map(enrichedFolder.append)
+      )
+    }
   }
 
   "Discovery.findIntervalFolders" should {
@@ -301,7 +396,7 @@ class DiscoverySpec extends Specification {
       ) must beEqualTo(List.empty)
     }
 
-    "include all the folders that does not have correct date format" in {
+    "drop the folders that do not have correct date format when a bound is set" in {
       val enrichedFolders = List(
         "run=2021-08-04-10-41-27",
         "run=2021-08-04-12-41-27",
@@ -332,17 +427,29 @@ class DiscoverySpec extends Specification {
         List(
           "run=2021-08-05-13-41-27",
           "run=2021-08-06-13-41-27",
-          "2021-09-14-13-41-27",
-          "2021-08-14-13-41-27",
           "run=2021-08-07-13-41-27",
-          "run=2021:09:14:13:41:27",
-          "run=2021:09:14:13:41:27",
           "run=2021-08-08-13-41-27",
-          "unformatted-run1",
-          "unformatted-run2",
           "run=2021-09-09-13-41-27"
         ).map(enrichedFolder.append)
       )
+
+      Discovery.findIntervalFolders(
+        enrichedFolders,
+        None,
+        Some(Instant.parse("2021-08-05T13:00:00.00Z"))
+      ) must beEqualTo(
+        List(
+          "run=2021-08-04-10-41-27",
+          "run=2021-08-04-12-41-27",
+          "run=2021-08-05-12-41-27"
+        ).map(enrichedFolder.append)
+      )
+    }
+
+    "return every folder when no bound is set" in {
+      val enrichedFolders = List("run=2021-08-04-10-41-27", "unformatted-run1", "run=2021:09:14:13:41:27").map(enrichedFolder.append)
+
+      Discovery.findIntervalFolders(enrichedFolders, None, None) must beEqualTo(enrichedFolders)
     }
 
     "exclude empty enriched folders from unshredded list" in {
@@ -369,8 +476,23 @@ class DiscoverySpec extends Specification {
     now: Instant                        = Instant.now,
     folderHasContent: Folder => Boolean = _ => true
   ): (List[Folder], List[Folder]) = {
-    val (incomplete, unshredded) = Discovery.getState(enrichedFolder, shreddedFolder, runInterval, now, listDirs, ke, folderHasContent)
+    val listing = new FakeListing(listDirs)
+    val (incomplete, unshredded) =
+      Discovery.getState(enrichedFolder, shreddedFolder, runInterval, now, listing.listDirs, ke, folderHasContent)
     (Await.result(incomplete, 2.seconds), unshredded)
+  }
+
+  /**
+   * Behaves like S3's ListObjectsV2 StartAfter: only directories whose key sorts after it are
+   * returned
+   */
+  class FakeListing(dirs: Folder => List[Folder]) {
+    @volatile var received: Map[Folder, Option[String]] = Map.empty
+
+    def listDirs(f: Folder, startAfter: Option[String]): List[Folder] = {
+      synchronized(received = received + (f -> startAfter))
+      dirs(f).filter(d => startAfter.forall(BlobStorage.splitPath(d)._2 > _))
+    }
   }
 
   def keyExists(k: BlobStorage.Key): Boolean = !(k.contains("incomplete") || k.contains("2021-08-05"))

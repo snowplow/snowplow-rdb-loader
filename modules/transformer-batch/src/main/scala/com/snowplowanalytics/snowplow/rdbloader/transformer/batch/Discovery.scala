@@ -47,13 +47,14 @@ object Discovery {
     shreddedFolder: Folder,
     runInterval: RunInterval,
     now: Instant,
-    listDirs: Folder => List[Folder],
+    listDirs: (Folder, Option[String]) => List[Folder],
     keyExists: BlobStorage.Key => Boolean,
     folderHasContent: Folder => Boolean
   ): (Future[List[Folder]], List[Folder]) = {
-    val since        = getConcrete(runInterval, now)
-    val enrichedDirs = findIntervalFolders(listDirs(enrichedFolder), since, runInterval.until.map(_.value))
-    val shreddedDirs = listDirs(shreddedFolder)
+    val since = getConcrete(runInterval, now)
+    val enrichedDirs =
+      findIntervalFolders(listDirs(enrichedFolder, since.map(startAfterKey(enrichedFolder, _))), since, runInterval.until.map(_.value))
+    val shreddedDirs = listDirs(shreddedFolder, since.map(startAfterKey(shreddedFolder, _)))
 
     val enrichedFolderNames = enrichedDirs.map(Folder.coerce).map(_.folderName)
     val shreddedFolderNames = shreddedDirs.map(Folder.coerce).map(_.folderName)
@@ -76,6 +77,15 @@ object Discovery {
     (incomplete, unshredded)
   }
 
+  /**
+   * The key, relative to the bucket, after which a listing of `folder` starts. `run=<since>/` sorts
+   * after it, so the folder at exactly `since` is still listed; `findIntervalFolders` drops it.
+   * Folders whose names do not start with `run=` may sort either side of this key, which is why
+   * `findIntervalFolders` ignores them whenever a bound is set.
+   */
+  private[batch] def startAfterKey(folder: Folder, since: Instant): String =
+    BlobStorage.splitPath(folder)._2 + "run=" + Common.FolderTimeFormatter.format(since)
+
   def getConcrete(runInterval: RunInterval, now: Instant): Option[Instant] = {
     val instantForDuration = runInterval.sinceAge.map(v => now.minusMillis(v.toMillis))
     (runInterval.sinceTimestamp.map(_.value), instantForDuration) match {
@@ -87,9 +97,9 @@ object Discovery {
   }
 
   /**
-   * Most likely folder names should have "s3://path/run=YYYY-MM-dd-HH-mm-ss" format. This function
-   * extracts timestamp in the folder names and returns the ones in the given interval. Folders that
-   * does not have this format are included in the result also.
+   * Returns the folders named "run=yyyy-MM-dd-HH-mm-ss" whose timestamp is strictly after `since`
+   * and strictly before `until`. When either bound is set, folders not named that way are dropped.
+   * With no bound, every folder is returned.
    */
   def findIntervalFolders(
     folders: List[Folder],
@@ -101,12 +111,12 @@ object Discovery {
       case _ =>
         folders.filter { f =>
           val folderName = f.folderName
-          !folderName.startsWith("run=") || {
+          folderName.startsWith("run=") && {
             val time = folderName.stripPrefix("run=")
             Common
               .parseFolderTime(time)
               .fold(
-                _ => true,
+                _ => false,
                 time => since.fold(true)(_.isBefore(time)) && until.fold(true)(_.isAfter(time))
               )
           }

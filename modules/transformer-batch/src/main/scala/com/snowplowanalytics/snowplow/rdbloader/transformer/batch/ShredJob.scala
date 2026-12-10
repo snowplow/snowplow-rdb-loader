@@ -316,7 +316,7 @@ object ShredJob {
         shreddedFolder,
         config.runInterval,
         Instant.now,
-        Cloud.listDirs(s3Client, _),
+        Cloud.listDirs(s3Client, _, _),
         Cloud.keyExists(s3Client, _),
         Cloud.folderHasContent(s3Client, _)
       )

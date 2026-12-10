@@ -38,7 +38,7 @@ object Dependencies {
 
     // Cloud SDKs and blob storage
     val aws2          = "2.55.3"
-    val gcpStorage    = "2.73.0"
+    val gcpStorage    = "2.79.0"
     val secretManager = "2.7.0"
     val azureIdentity = "1.18.6"
     val azureKeyVault = "4.11.2"
@@ -54,7 +54,7 @@ object Dependencies {
     // Warehouse drivers, and the SSH tunnel the Redshift loader opens
     val redshiftJdbc   = "2.2.9"
     val snowflakeJdbc  = "4.4.0"
-    val databricksJdbc = "3.4.4"
+    val databricksJdbc = "3.4.6"
     val enumeratum     = "1.7.0"
     val jSch           = "2.28.7"
 
@@ -72,10 +72,11 @@ object Dependencies {
 
     // Versions held above what something upstream asks for, to keep a vulnerable copy out of the
     // images. See the *SecurityOverrides Seqs below for which artifacts each one governs.
-    val jacksonModule = "2.21.7"
-    val parquetHadoop = "1.18.1"
+    val jacksonModule = "2.21.8"
+    val parquetHadoop = "1.18.2"
     val nettyCodec    = "4.1.138.Final"
-    val zookeeper     = "3.9.6"
+    val zookeeper     = "3.9.7"
+    val nettyTcnative = "2.0.84.Final"
     val kafkaClients  = "3.9.2"
     val bouncyCastle  = "1.86"
     val commonsConfig = "2.15.1"
@@ -83,6 +84,8 @@ object Dependencies {
     val lz4Java       = "1.11.4"
     val zstdJni       = "1.5.7-19"
     val snappyJava    = "1.1.10.12" // not 1.1.10.9-1.1.10.11, whose bounds checks break Hadoop's compressors
+    val guava         = "33.7.2-jre"
+    val shadedGuava   = "1.6.0"
 
     // Held above upstream for binary compatibility rather than security
     // Held above what fs2-aws-kinesis asks for: its version wants a scala-xml too old for our Scala 2.12
@@ -93,7 +96,7 @@ object Dependencies {
     val catsTesting       = "1.5.0"
     val catsEffectTestkit = "3.4.5"
     val scalaCheck        = "1.17.0"
-    val eventGenerator    = "0.4.0"
+    val eventGenerator    = "0.11.0"
 
     // Compiler plugins
     val betterMonadicFor = "0.3.1"
@@ -101,8 +104,7 @@ object Dependencies {
 
   val resolutionRepos = Seq(
     // Redshift native driver
-    "redshift" at "https://s3.amazonaws.com/redshift-maven-repository/release/",
-    ("Snowplow Analytics Maven repo" at "http://maven.snplow.com/releases/").withAllowInsecureProtocol(true)
+    "redshift" at "https://s3.amazonaws.com/redshift-maven-repository/release/"
   )
   // Scala and FP core
   val http4sCore        = "org.http4s"                    %% "http4s-core"          % V.http4s
@@ -185,10 +187,6 @@ object Dependencies {
   // Spark distribution. intransitive() as the classes only need hadoop/parquet/spark already at runtime.
   val sparkHadoopCloud = ("org.apache.spark" %% "spark-hadoop-cloud" % V.sparkDocker % Runtime).intransitive()
   val hadoop           = "org.apache.hadoop"  % "hadoop-client"      % V.hadoopClient
-  val hadoopCommon = ("org.apache.hadoop" % "hadoop-common" % V.hadoopClient)
-    .exclude("com.jcraft", "jsch")
-    .exclude("org.apache.zookeeper", "zookeeper")
-    .exclude("org.eclipse.jetty", "jetty-server") // only used by Hadoop daemon web UIs, not client-side code
   val hadoopAws = ("org.apache.hadoop" % "hadoop-aws" % V.hadoopClient % Runtime)
     .excludeAll(ExclusionRule(organization = "software.amazon.awssdk")) // SDK v2 modules are already present in assembled jar
   // hadoop-aws for the batch transformer Docker (Spark-on-Kubernetes) fat jar.
@@ -218,6 +216,10 @@ object Dependencies {
   val jacksonModule         = "com.fasterxml.jackson.module"    %% "jackson-module-scala"    % V.jacksonModule
   val jacksonCbor           = "com.fasterxml.jackson.dataformat" % "jackson-dataformat-cbor" % V.jacksonModule
   val parquetHadoop         = "org.apache.parquet"               % "parquet-hadoop"          % V.parquetHadoop
+  val guava                 = "com.google.guava"                 % "guava"                   % V.guava
+  val hadoopShadedGuava     = "org.apache.hadoop.thirdparty"     % "hadoop-shaded-guava"     % V.shadedGuava
+
+  val nettyTcnative = "io.netty" % "netty-tcnative-boringssl-static" % V.nettyTcnative
 
   // Named to force a version up for binary compatibility rather than security
   val refined = "eu.timepit" %% "refined" % V.refined
@@ -246,15 +248,23 @@ object Dependencies {
   // at.yawk lz4 fork, which the org.lz4 exclusions elsewhere do not cover.
   val azureSecurityOverrides = Seq(lz4Java, zstdJni, snappyJava)
 
-  // The loaders reach netty-codec-dns through the Azure SDK's HTTP client, which trails Netty's
-  // releases. BouncyCastle, commons-configuration2 and kerby come in via Hadoop.
-  val loaderSecurityOverrides =
-    Seq(bcprovJdk18on, commonsConfiguration2, kerbyAsn1, nettyCodecDns)
+  // The loaders reach netty-codec-dns and netty-tcnative through the Azure SDK's HTTP client,
+  // which trails Netty's releases.
+  val loaderSecurityOverrides = Seq(nettyCodecDns, nettyTcnative)
 
   // The stream transformers reach the same libraries through Hadoop instead, which also brings in
-  // ZooKeeper and netty-all. parquet-hadoop arrives via parquet4s, and snappy-java via both.
+  // ZooKeeper, netty-all and an unshaded Guava. parquet-hadoop arrives via parquet4s, and snappy-java via both.
   val streamTransformerSecurityOverrides =
-    Seq(nettyAll, bcprovJdk18on, commonsConfiguration2, kerbyAsn1, zookeeper, parquetHadoop, zstdJni, snappyJava)
+    Seq(
+      nettyAll,
+      bcprovJdk18on,
+      commonsConfiguration2,
+      hadoopShadedGuava,
+      guava,
+      parquetHadoop,
+      zstdJni,
+      snappyJava
+    )
 
   // Spark and the AWS SDK are what reach for Jackson at runtime on EMR. The Docker distribution
   // gets its Jackson from the Spark distribution instead.
@@ -290,9 +300,7 @@ object Dependencies {
     azureIdentity,
     azureKeyVault,
     fs2Kafka,
-    kafkaClients,
-    hadoopCommon,
-    hadoopAzure
+    kafkaClients
   ) ++ azureSecurityOverrides
 
   val commonDependencies = Seq(
@@ -434,10 +442,39 @@ object Dependencies {
     hadoopGcp
   )
 
+  // The Azure SDK's HTTP client asks for a netty-tcnative that trails Netty's fixes. The other stream
+  // transformers have none once ZooKeeper is excluded; the loaders hold it in loaderSecurityOverrides.
   val transformerKafkaDependencies = Seq(
     hadoopAzure,
-    eventGenerator
+    eventGenerator,
+    nettyTcnative
   )
+
+  // Hadoop declares ZooKeeper and Kerberos (kerby), but the stream transformers only reach them from
+  // code they never run: ZooKeeper-based auth and Kerberos login. Writing Parquet through Hadoop
+  // (UserGroupInformation, FileSystem, S3A, ABFS, the GCS connector) loads neither.
+  val streamTransformerExclusions = Seq(
+    ExclusionRule(organization = "org.apache.zookeeper"),
+    ExclusionRule(organization = "org.apache.kerby")
+  )
+
+  // ParquetSink only writes uncompressed or Gzip Parquet, so the Snappy and Zstandard codecs that
+  // Hadoop and parquet-hadoop declare are never loaded. transformer-kafka keeps them: its Kafka
+  // consumer decompresses whatever codec the producer used.
+  val unusedCodecExclusions = Seq(
+    ExclusionRule(organization = "org.xerial.snappy", name = "snappy-java"),
+    ExclusionRule(organization = "com.github.luben", name  = "zstd-jni")
+  )
+
+  // Hadoop declares an unshaded Guava, but the Hadoop classes transformer-kafka loads use the copy
+  // shaded in hadoop-shaded-guava. transformer-kinesis keeps it for the Kinesis client, and
+  // transformer-pubsub for the Google Cloud libraries.
+  val transformerKafkaExclusions = Seq(ExclusionRule(organization = "com.google.guava", name = "guava"))
+
+  // The Spark distribution's own Guava is shaded inside Spark's jars. Nothing in /opt/spark/jars, nor
+  // the batch transformer's app jar, references the unshaded com.google.common that Spark's
+  // dependencies drag in.
+  val transformerBatchDockerExclusions = Seq(ExclusionRule(organization = "com.google.guava"))
 
   val commonExclusions =
     Seq(

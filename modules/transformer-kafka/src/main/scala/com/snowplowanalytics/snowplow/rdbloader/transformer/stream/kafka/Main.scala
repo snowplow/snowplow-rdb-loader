@@ -57,7 +57,7 @@ object Main extends IOApp {
     override def hadoopConf: Configuration = {
       val hadoopConf = new Configuration()
       hadoopConf.set("fs.azure.account.auth.type", "Custom")
-      hadoopConf.set("fs.azure.account.oauth.provider.type", "com.snowplowanalytics.snowplow.rdbloader.azure.AzureTokenProvider")
+      hadoopConf.set("fs.azure.account.oauth.provider.type", classOf[AzureTokenProvider].getName)
       hadoopConf
     }
 

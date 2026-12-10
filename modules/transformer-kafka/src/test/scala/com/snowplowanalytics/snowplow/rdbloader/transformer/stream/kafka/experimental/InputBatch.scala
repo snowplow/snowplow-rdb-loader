@@ -11,8 +11,8 @@
 package com.snowplowanalytics.snowplow.rdbloader.transformer.stream.kafka.experimental
 
 import com.snowplowanalytics.snowplow.analytics.scalasdk.Event
+import com.snowplowanalytics.snowplow.eventgen.GenConfig
 import com.snowplowanalytics.snowplow.eventgen.enrich.{SdkEvent => EventGenerator}
-import com.snowplowanalytics.snowplow.eventgen.protocol.event.{EventFrequencies, UnstructEventFrequencies}
 import org.scalacheck.Gen
 import org.scalacheck.rng.Seed
 
@@ -32,14 +32,29 @@ object InputBatch {
     final case class SdkEvents(events: List[Event]) extends Content
   }
 
+  private val frequencies = GenConfig.EventsFrequencies(
+    struct                        = 1,
+    unstruct                      = 1,
+    pageView                      = 1,
+    pagePing                      = 1,
+    transaction                   = 0,
+    transactionItem               = 0,
+    unstructEventFrequencyDefault = 0,
+    unstructEventFrequencies      = Map("change_form" -> 1, "funnel_interaction" -> 1, "link_click" -> 1)
+  )
+
   def good(count: Int): InputBatch = InputBatch(
     Content.SdkEvents(
       EventGenerator
         .gen(
-          eventPerPayloadMin = count,
-          eventPerPayloadMax = count,
-          now                = Instant.now(),
-          frequencies        = EventFrequencies(1, 1, 1, 1, UnstructEventFrequencies(1, 1, 1))
+          eventsPerPayload    = GenConfig.EventsPerPayload(count, count),
+          time                = Instant.now(),
+          frequencies         = frequencies,
+          contexts            = GenConfig.ContextsPerEvent(0, 5),
+          generateEnrichments = false,
+          identitySource      = GenConfig.IdentitySource.NoIdentity,
+          duplicates          = None,
+          appIds              = List("app1", "app2", "app3")
         )
         .apply(Gen.Parameters.default, Seed(Random.nextLong()))
         .get

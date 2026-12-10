@@ -1,3 +1,19 @@
+Version 6.10.1 (2026-12-08)
+---------------------------
+Replace archived repo-sync/pull-request with gh (#107)
+Pin GitHub Actions to commit SHAs (#106)
+Bump google-cloud-storage, databricks-jdbc and Spark distribution jars, and drop unused jars (#101)
+Skip Snowman in CI for rc and final tags when the factory runs it (#102)
+Bump guava, hadoop-shaded-guava and databricks-jdbc (#90)
+Use HTTPS for Iglu Central in test resolver configs (#100)
+Bump jackson to 2.21.8, parquet to 1.18.2 (#96)
+docs: live release badge in README (PDP-3129) (#98)
+Bump netty-tcnative to 2.0.84 and zookeeper to 3.9.7 (#94)
+Publish the batch transformer for -dev tags (#95)
+Persist checkout credentials so Claude mentions can fetch (#89)
+Transformer batch: list only run folders inside runInterval during discovery (#93)
+Stop publishing batch transformer dev tags to public bucket (#92)
+
 Version 6.10.0 (2026-10-30)
 ---------------------------
 Bump dependencies for 6.10.0 release (#86)

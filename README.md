@@ -1,6 +1,5 @@
 # Relational Database Loader
 
-[![Build Status][build-image]][build]
 [![Release][release-image]][releases]
 [![License][license-image]][license]
 
@@ -41,10 +40,8 @@ At the moment, we have loader applications for Redshift, Databricks and Snowflak
 
 ## Find out more
 
-| Technical Docs             | Setup Guide          | Roadmap & Contributing |
-|----------------------------|----------------------|------------------------|
-| ![i1][techdocs-image]      | ![i2][setup-image]   | ![i3][roadmap-image]   |
-| [Technical Docs][techdocs] | [Setup Guide][setup] | [Roadmap][roadmap]     |
+- [Technical Docs][techdocs]
+- [Setup Guide][setup]
 
 
 ## Copyright and license
@@ -54,22 +51,15 @@ Copyright (c) 2012-present Snowplow Analytics Ltd. All rights reserved.
 Licensed under the [Snowplow Limited Use License Agreement][license]. _(If you are uncertain how it applies to your use case, check our answers to [frequently asked questions][faq].)_
 
 
-[techdocs-image]: https://d3i6fms1cm1j0i.cloudfront.net/github/images/techdocs.png
-[setup-image]: https://d3i6fms1cm1j0i.cloudfront.net/github/images/setup.png
-[roadmap-image]: https://d3i6fms1cm1j0i.cloudfront.net/github/images/roadmap.png
 [setup]: https://docs.snowplow.io/docs/getting-started-on-snowplow-open-source/
 [techdocs]: https://docs.snowplow.io/docs/pipeline-components-and-applications/loaders-storage-targets/snowplow-rdb-loader/
-[roadmap]: https://github.com/snowplow/snowplow/projects/7
 
 [spark]: http://spark.apache.org/
 
-[build-image]: https://github.com/snowplow/snowplow-rdb-loader/workflows/CI/badge.svg
-[build]: https://github.com/snowplow/snowplow-rdb-loader/actions/workflows/ci.yml
-
-[release-image]: https://img.shields.io/badge/release-6.10.0-blue.svg?style=flat
+[release-image]: https://img.shields.io/docker/v/snowplow/rdb-loader-redshift?sort=semver&label=release&color=blue
 [releases]: https://github.com/snowplow/snowplow-rdb-loader/releases
 
 [license]: https://docs.snowplow.io/limited-use-license-1.0
-[license-image]: https://img.shields.io/badge/license-Snowplow--Limited-Use-blue.svg?style=flat
+[license-image]: https://img.shields.io/badge/license-Snowplow--Limited--Use-blue.svg?style=flat
 
 [faq]: https://docs.snowplow.io/docs/contributing/limited-use-license-faq/

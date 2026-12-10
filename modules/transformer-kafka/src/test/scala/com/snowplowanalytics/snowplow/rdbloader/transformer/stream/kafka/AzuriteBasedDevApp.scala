@@ -69,7 +69,7 @@ object AzuriteBasedDevApp extends IOApp {
       |        "vendorPrefixes": [ ],
       |        "connection": {
       |          "http": {
-      |            "uri": "http://iglucentral.com"
+      |            "uri": "https://iglucentral.com"
       |          }
       |        }
       |      }
